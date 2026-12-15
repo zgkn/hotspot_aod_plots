@@ -275,6 +275,17 @@ def main():
         print(f"    {d}  {cells}  {state}  granules={first['granules']}")
     places = [{"id": a.id, "name": a.name, "group": a.group, "rows": series[a.id]} for a in areas]
     m.get_root().html.add_child(folium.Element(trend_panel(places, left=len(left))))
+    # The same daily counts as a small JSON file next to index.html (output/daily_counts.json), for widgets and other pages to fetch.
+    # A failure here only skips the file; it never stops the map from being built.
+    try:
+        with open(os.path.join("output", "daily_counts.json"), "w") as f:
+            json.dump({"generated_utc": fire_trend.utc_now().isoformat(timespec="seconds"),
+                       "dates": [f"{d:%Y-%m-%d}" for d in dates],
+                       "places": [{"name": p["name"], "counts": [r["count"] for r in p["rows"]],
+                                   "complete": [bool(r["complete"]) for r in p["rows"]]} for p in places]},
+                      f, separators=(",", ":"))
+    except Exception as e:
+        print(f"[!] daily_counts.json not written: {e}")
     # Every place is outlined (a white casing under a dark line, as in model_forecast) and a click or tap inside one opens its chart;
     # the panel is hidden until then. The map itself checks which place the point is in, with a few pixels of tolerance: a phone
     # moves a tap to the nearest line or marker, so listening on the outlines alone misses taps near borders. Markers do not pass
