@@ -57,7 +57,8 @@ DEFAULT_AREA = "all"
 s3_client = boto3.client('s3', config=Config(signature_version=UNSIGNED, max_pool_connections=24,
                                              retries={'max_attempts': 8, 'mode': 'standard'}))
 
-AOD_DAYS = 30                                            # days of AOD kept (the fire pixels are kept for longer)
+AOD_DAYS = 60                                            # days of AOD (and of hotspots) the date control offers
+CLOUD_DAYS = 30                                          # days of cloud mask (about 3 minutes of download per day)
 
 
 def cmap_lut():
@@ -219,7 +220,7 @@ def main():
     aod_dates = fire_trend.day_list(aod_end, AOD_DAYS)
     aod_budget_s = float(os.getenv("HOTSPOT_AOD_BUDGET_MIN", "35")) * 60
     aod_fetched, aod_left = aod_grid.refresh(CACHE_DIR, aod_dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=aod_budget_s, workers=12)
-    aod_grid.prune(CACHE_DIR, aod_end)
+    aod_grid.prune(CACHE_DIR, aod_end, keep_days=AOD_DAYS + 10)
     aod_days = aod_grid.good_days(CACHE_DIR, aod_dates)
     print(f"[*] AOD cache: {len(aod_fetched)} days fetched, {len(aod_left)} left for a later run (time budget {aod_budget_s / 60:.0f} min); "
           f"{len(aod_days)} days to show, newest {aod_days[-1] if aod_days else 'none'}")
@@ -229,10 +230,11 @@ def main():
     cloud_days = []
     try:
         cloud_budget_s = float(os.getenv("HOTSPOT_CLOUD_BUDGET_MIN", "40")) * 60
-        cloud_fetched, cloud_left = aod_grid.refresh(CACHE_DIR, aod_dates, s3_client, SATELLITE_CONFIGS, domain,
+        cloud_dates = fire_trend.day_list(aod_end, CLOUD_DAYS)
+        cloud_fetched, cloud_left = aod_grid.refresh(CACHE_DIR, cloud_dates, s3_client, SATELLITE_CONFIGS, domain,
                                                      budget_s=cloud_budget_s, workers=12, kind="cloud")
-        aod_grid.prune(CACHE_DIR, aod_end, kind="cloud")
-        cloud_days = aod_grid.good_days(CACHE_DIR, aod_dates, kind="cloud")
+        aod_grid.prune(CACHE_DIR, aod_end, keep_days=CLOUD_DAYS + 10, kind="cloud")
+        cloud_days = aod_grid.good_days(CACHE_DIR, cloud_dates, kind="cloud")
         print(f"[*] Cloud mask cache: {len(cloud_fetched)} days fetched, {len(cloud_left)} left for a later run "
               f"(time budget {cloud_budget_s / 60:.0f} min); {len(cloud_days)} days to show, newest {cloud_days[-1] if cloud_days else 'none'}")
     except Exception as e:
@@ -242,7 +244,7 @@ def main():
     data_dir = os.path.join("output", "data")
     shutil.rmtree(data_dir, ignore_errors=True)
     fire_days, fire_partial = [], []
-    for d in dates[-PERIOD_MAX_DAYS:]:                     # a period is limited to PERIOD_MAX_DAYS days
+    for d in dates[-AOD_DAYS:]:                            # the days the date control offers (a range is limited to PERIOD_MAX_DAYS days)
         info = fire_trend.export_day(CACHE_DIR, d, data_dir)
         if info is not None:
             fire_days.append(d.isoformat())
