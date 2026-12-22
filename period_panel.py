@@ -345,12 +345,13 @@ window.addEventListener('load', function () {
     toEl.addEventListener('change', function () { if (state.mode === 'range') { fixRange('to'); apply(); } });
 
     function apply() {
-        var my = ++seq, from, to, fireDays, aodDays, note = pendingNote, one = state.mode === 'single';
+        var my = ++seq, from, to, fireDays, aodDays, note = pendingNote, one = state.mode === 'single', aodShown = '';
         pendingNote = '';
         if (one) {
             from = to = dateEl.value;
             if (!from) { st.innerHTML = 'Choose a date.'; return; }
             fireDays = D.fires.indexOf(from) >= 0 ? [from] : []; aodDays = D.aod.indexOf(from) >= 0 ? [from] : [];
+            if (!aodDays.length && D.latestAod && from > D.latestAod) { aodDays = [D.latestAod]; aodShown = D.latestAod; }   // not posted yet: the newest day
             lastCloudDays = D.cloud.indexOf(from) >= 0 ? [from] : [];
         } else {
             from = fromEl.value; to = toEl.value;
@@ -375,14 +376,14 @@ window.addEventListener('load', function () {
             dayLayer.setData(fire);
             var top = renderAod(grids);
             var aodTitle = document.getElementById('aod-title'), aodMax = document.getElementById('aod-max');
-            if (aodTitle) aodTitle.textContent = one ? (grids.length ? 'AOD ' + label(from) : 'AOD') : 'mean AOD of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's');
+            if (aodTitle) aodTitle.textContent = one ? (grids.length ? 'AOD ' + label(aodShown || from) : 'AOD') : 'mean AOD of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's');
             if (aodMax && top) aodMax.innerHTML = top.toFixed(1) + '+ (Dense Plume)';
             var failed = (fireDays.length - fparts.length) + (aodDays.length - grids.length);
             var txt;
             if (one) {
                 txt = '<b>' + label(from) + '</b>: ' + (fparts.length ? fire.n.toLocaleString() + ' daytime detections' +
                       (D.partial.indexOf(from) >= 0 ? ' (partial: passes still being posted)' : '') : 'no hotspot data for this date') +
-                      '<br>AOD: ' + (grids.length ? 'available' : 'none for this date');
+                      '<br>AOD: ' + (grids.length ? (aodShown ? 'not posted yet for this date: showing ' + label(aodShown) : 'available') : 'none for this date');
             } else {
                 var asked = dayCount(from, to);
                 txt = '<b>' + span(from, to) + '</b><br>' + fire.n.toLocaleString() + ' daytime detections (' + fparts.length + ' of ' + asked + ' days)<br>' +

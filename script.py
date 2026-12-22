@@ -340,6 +340,8 @@ def main():
         .leaflet-control-layers-expanded .leaflet-control-layers-toggle {{ display: block !important; }}
         .leaflet-control-layers:not(.lc-open) {{ padding: 0 !important; }}
         .leaflet-control-layers:not(.lc-open) .leaflet-control-layers-list {{ display: none !important; }}
+        /* the trend panel (z-index 10000) covered the open layer menu, so its items could not be tapped: the top controls sit above it */
+        .leaflet-top {{ z-index: 10001; }}
     }}
     </style>
     <div id="map-legend">
