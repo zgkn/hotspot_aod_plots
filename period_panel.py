@@ -11,7 +11,7 @@ Clicking a hotspot opens its popup (with links to Google Maps) and not the trend
 """
 import json
 
-MAX_DAYS = 31
+MAX_DAYS = 120                                   # a range may cover all the days the control offers (script.AOD_DAYS)
 
 STYLE = """
 <style>
@@ -142,7 +142,8 @@ window.addEventListener('load', function () {
             if (!d || !d.n) return;
             var g = c.getContext('2d'); g.scale(dpr, dpr);
             var b = m.getBounds().pad(0.05), s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast();
-            var k = d.n > 8000 ? Math.max(0.45, Math.sqrt(8000 / d.n)) : 1;      // smaller circles when there are very many
+            var fast = d.n > 30000;                  // a long range has hundreds of thousands of pixels: small squares, one path per colour
+            var k = d.n > 8000 ? Math.max(fast ? 0.3 : 0.45, Math.sqrt(8000 / d.n)) : 1;      // smaller circles when there are very many
             var sx = this._sx = new Float32Array(d.n), sy = this._sy = new Float32Array(d.n), sr = this._sr = new Float32Array(d.n),
                 si = this._si = new Uint32Array(d.n), cnt = 0, col = '';
             g.globalAlpha = 0.85; g.lineWidth = k < 1 ? 1 : 2;
@@ -151,10 +152,16 @@ window.addEventListener('load', function () {
                 if (la < s || la > n || lo < w || lo > e) continue;
                 var pt = m.latLngToContainerPoint([la, lo]), f = d.frp[i], r = Math.min(14, Math.max(6, f / 6)) * k;
                 var cl = f < 10 ? '#FFD700' : (f < 50 ? '#FF8C00' : '#FF4500');
-                if (cl !== col) { col = cl; g.fillStyle = cl; g.strokeStyle = cl; }
-                g.beginPath(); g.arc(pt.x, pt.y, r, 0, 6.2832); g.fill(); g.stroke();
+                if (cl !== col) {
+                    if (fast && col) g.fill();           // the pixels are sorted by FRP, so each colour is one run
+                    col = cl; g.fillStyle = cl; g.strokeStyle = cl;
+                    if (fast) g.beginPath();
+                }
+                if (fast) g.rect(pt.x - r, pt.y - r, 2 * r, 2 * r);
+                else { g.beginPath(); g.arc(pt.x, pt.y, r, 0, 6.2832); g.fill(); g.stroke(); }
                 sx[cnt] = pt.x; sy[cnt] = pt.y; sr[cnt] = r; si[cnt] = i; cnt++;
             }
+            if (fast && col) g.fill();
             this._n = cnt;
         },
         hit: function (pt) {                     // the hotspot under a point of the map (a few pixels of tolerance), or null
