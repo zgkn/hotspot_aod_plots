@@ -12,7 +12,7 @@ pick any other day with the date box) or a **Date range** (From / To, up to 31 d
 of its days (both satellites, so the same fire seen by NOAA-20 and NOAA-21 is drawn twice when the pixels are apart; a fire seen on
 two days is drawn twice; smaller circles when there are very many) and the **mean AOD** of its days that
 have an AOD grid (the legend scale follows the data on screen); the text under the buttons says how many days each came from. On a phone
-the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 60 days (a range is limited to 31 days); a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
+the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 120 days (a range is limited to 31 days); a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
 Google Maps (pin or satellite view) and a **Copy lat, lon** button (copies e.g. `-2.48310, 113.23920`). On a phone the legend steps aside while a popup is open. The Night layer always shows the newest night.
 
 The **Cloud mask** layer (in the layer menu, off until ticked) is a white veil: the share of the satellite pixels that were cloudy or
@@ -53,9 +53,9 @@ default branch. A new place name is one entry in `regions.geojson`; any other pl
 ## Cache
 
 `data` branch: one small file per UTC day with all the daytime fire pixels of the whole domain and their repeat flag (`fires_YYYYMMDD.npz`, about 45 KB),
-the last 100 days, and one with the day's AOD averaged on a 0.1 degree grid (`aod_YYYYMMDD.npz`), the last 70 days, kept as a single
+the last 130 days, and one with the day's AOD averaged on a 0.1 degree grid (`aod_YYYYMMDD.npz`), the last 130 days, kept as a single
 force-pushed commit. The page reads the days it needs from `data/fires_YYYYMMDD.json` and `data/aod_YYYYMMDD.png` next to it
-(written by every run). The AOD days are downloaded newest first within their own time budget (`HOTSPOT_AOD_BUDGET_MIN`, 35 minutes;
+(written by every run). The AOD days are downloaded newest first within their own time budget (`HOTSPOT_AOD_BUDGET_MIN`, 55 minutes;
 about 100 s per day). The cloud-mask grids (`cloud_YYYYMMDD.npz`, the last 40 days) work the same way but are heavier (about 590
 granules, 22 GB, 3 minutes a day), so they have their own budget (`HOTSPOT_CLOUD_BUDGET_MIN`, 40 minutes, about 14 days per run). A run only downloads the days that are missing or were fetched before
 their passes were all posted (about 30 s per day, so a first run for 90 days takes about 50 minutes). If a run runs out of its

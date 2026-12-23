@@ -57,7 +57,7 @@ DEFAULT_AREA = "all"
 s3_client = boto3.client('s3', config=Config(signature_version=UNSIGNED, max_pool_connections=24,
                                              retries={'max_attempts': 8, 'mode': 'standard'}))
 
-AOD_DAYS = 60                                            # days of AOD (and of hotspots) the date control offers
+AOD_DAYS = 120                                           # days of AOD (and of hotspots) the date control offers
 CLOUD_DAYS = 30                                          # days of cloud mask (about 3 minutes of download per day)
 
 
@@ -204,15 +204,17 @@ def main():
 
     # --- Daytime fire pixels: refresh the per-day cache, newest day first ---
     budget_s = float(os.getenv("HOTSPOT_BUDGET_MIN", "60")) * 60
-    fetched, left = fire_trend.refresh(CACHE_DIR, dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=budget_s, workers=12)
+    fire_dates = fire_trend.day_list(end_day, max(days, AOD_DAYS))        # the trend's days and the days the date control offers
+    fetched, left = fire_trend.refresh(CACHE_DIR, fire_dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=budget_s, workers=12)
     if days > 1 and fire_trend.load_day(CACHE_DIR, end_day) is None:
         # the passes of the newest day are not posted yet (its window opens at 03 UTC): show the day before instead of an empty one
         end_day -= datetime.timedelta(days=1)
         dates = fire_trend.day_list(end_day, days)
+        fire_dates = fire_trend.day_list(end_day, max(days, AOD_DAYS))
         print(f"[*] No EFIRE granules for {end_day + datetime.timedelta(days=1)} yet: the trend ends on {end_day}")
-        more, left = fire_trend.refresh(CACHE_DIR, dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=budget_s, workers=12)
+        more, left = fire_trend.refresh(CACHE_DIR, fire_dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=budget_s, workers=12)
         fetched += more
-    fire_trend.prune(CACHE_DIR, end_day)
+    fire_trend.prune(CACHE_DIR, end_day, keep_days=max(fire_trend.KEEP_DAYS, AOD_DAYS + 10))
     print(f"[*] Hotspot cache: {len(fetched)} days fetched, {len(left)} left for a later run (time budget {budget_s / 60:.0f} min)")
 
     # --- AOD: one grid per UTC day in the cache (a day is downloaded once, newest first, within a time budget) ---
@@ -244,7 +246,7 @@ def main():
     data_dir = os.path.join("output", "data")
     shutil.rmtree(data_dir, ignore_errors=True)
     fire_days, fire_partial = [], []
-    for d in dates[-AOD_DAYS:]:                            # the days the date control offers (a range is limited to PERIOD_MAX_DAYS days)
+    for d in fire_dates[-AOD_DAYS:]:                       # the days the date control offers (a range is limited to PERIOD_MAX_DAYS days)
         info = fire_trend.export_day(CACHE_DIR, d, data_dir)
         if info is not None:
             fire_days.append(d.isoformat())
