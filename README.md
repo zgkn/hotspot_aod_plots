@@ -15,6 +15,11 @@ have an AOD grid (the legend scale follows the data on screen); the text under t
 the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 120 days (a range may cover all of them); a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
 Google Maps (pin or satellite view) and a **Copy lat, lon** button (copies e.g. `-2.48310, 113.23920`). On a phone the legend steps aside while a popup is open. The Night layer always shows the newest night.
 
+The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a line around the areas where the AOD on screen (the chosen day, or
+the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The lines follow the cell edges of the 0.1 degree grid, are
+left open where there is no AOD (cloud gaps, the edge of the data), skip areas of fewer than 3 cells and cannot be clicked, so they do not block hotspots or the
+trend areas. 1, 2 and 3 are ticked when the page opens. The row shows only while the AOD layer is on.
+
 The **Cloud mask** layer (in the layer menu, off until ticked) is a white veil: the share of the satellite pixels that were cloudy or
 probably cloudy (VIIRS JRR cloud mask, NOAA-20 and NOAA-21, the same afternoon passes as the AOD), averaged on a 0.1 degree grid; the
 whiter, the cloudier. It follows the date control: the chosen day, or the mean of the days of a range. Cloud grids are kept for the last

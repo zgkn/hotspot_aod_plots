@@ -35,6 +35,10 @@ STYLE = """
 .pp-st b { color: #fff; }
 .pp-cl { color: #bbb; line-height: 1.35; }
 .aod-img { image-rendering: auto; }
+.pp-out { margin: 4px 0 2px; color: #bbb; line-height: 1.3; }
+.pp-out .pp-ol { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 2px; }
+.pp-out label { display: inline-flex; align-items: center; gap: 3px; color: #fff; cursor: pointer; white-space: nowrap; }
+.pp-out input { margin: 0; }
 .pp-copy { margin-top: 5px; padding: 4px 9px; background: #f2f2f2; color: #222; border: 1px solid #999; border-radius: 4px;
            font: 12px Arial, sans-serif; cursor: pointer; }
 .pp-copy:active { background: #ddd; }
@@ -252,8 +256,83 @@ window.addEventListener('load', function () {
         }
         x.putImageData(img, 0, 0);
         aodImg.setUrl(grids.length ? c.toDataURL('image/png') : BLANK);
+        lastMean = null;
+        if (grids.length) {
+            var mean = new Float32Array(n);
+            for (i = 0; i < n; i++) mean[i] = cnt[i] ? sum[i] / cnt[i] * D.aodStep : -1;      // -1: no AOD in this cell
+            lastMean = mean;
+        }
+        drawOutlines();
         return grids.length ? top : null;
     }
+
+    // ---- outlines of the areas at or above an AOD level (the mean AOD on screen), on the cell edges of the grid ---------------
+    var OUT_LEVELS = [0.5, 1, 2, 3, 4, 5], OUT_MIN_CELLS = 3, lastMean = null;
+    var OUT_WEIGHT = {0.5: 1.2, 1: 1.5, 2: 1.9, 3: 2.3, 4: 2.7, 5: 3.1};
+    var OUT_ON = {0.5: false, 1: true, 2: true, 3: true, 4: false, 5: false};
+    if (!map.getPane('aodOut')) { var op = map.createPane('aodOut'); op.style.zIndex = 415; op.style.pointerEvents = 'none'; }
+    var outRenderer = L.canvas({pane: 'aodOut'}), outGroup = L.layerGroup();
+    aodGroup.addLayer(outGroup);
+    function outlineSegments(mean, lv) {      // [[[lat, lon], [lat, lon]], ...]: the edges between a cell >= lv and a cell with AOD below lv
+        var nx = D.nx, ny = D.ny, n = nx * ny, i, r, c;
+        var lab = new Int32Array(n), size = [0], stack = new Int32Array(n), k = 0;
+        for (i = 0; i < n; i++) {                 // 4-connected areas; the small ones are dropped (speckle)
+            if (lab[i] || mean[i] < lv) continue;
+            k++; var sp = 0, cntc = 0; stack[sp++] = i; lab[i] = k;
+            while (sp) {
+                var j = stack[--sp]; cntc++;
+                r = (j / nx) | 0; c = j - r * nx;
+                if (c > 0 && !lab[j - 1] && mean[j - 1] >= lv) { lab[j - 1] = k; stack[sp++] = j - 1; }
+                if (c < nx - 1 && !lab[j + 1] && mean[j + 1] >= lv) { lab[j + 1] = k; stack[sp++] = j + 1; }
+                if (r > 0 && !lab[j - nx] && mean[j - nx] >= lv) { lab[j - nx] = k; stack[sp++] = j - nx; }
+                if (r < ny - 1 && !lab[j + nx] && mean[j + nx] >= lv) { lab[j + nx] = k; stack[sp++] = j + nx; }
+            }
+            size.push(cntc);
+        }
+        function inside(j) { return lab[j] > 0 && size[lab[j]] >= OUT_MIN_CELLS; }
+        function below(j) { return mean[j] >= 0 && mean[j] < lv; }       // has AOD, and less than the level
+        var step = (N - S) / ny, segs = [], a, b;
+        function lat(row) { return N - row * step; }
+        function lon(col) { return W + col * step; }
+        for (r = 0; r <= ny; r++) {               // horizontal edges on the line between row r-1 and row r, merged along the columns
+            a = -1;
+            for (c = 0; c <= nx; c++) {
+                var on = false;
+                if (c < nx) {
+                    var up = r > 0 ? r * nx - nx + c : -1, dn = r < ny ? r * nx + c : -1;
+                    on = (up >= 0 && dn >= 0) && ((inside(up) && below(dn)) || (inside(dn) && below(up)));
+                }
+                if (on && a < 0) a = c;
+                if (!on && a >= 0) { segs.push([[lat(r), lon(a)], [lat(r), lon(c)]]); a = -1; }
+            }
+        }
+        for (c = 0; c <= nx; c++) {               // vertical edges on the line between column c-1 and column c, merged along the rows
+            b = -1;
+            for (r = 0; r <= ny; r++) {
+                var on2 = false;
+                if (r < ny) {
+                    var lf = c > 0 ? r * nx + c - 1 : -1, rt = c < nx ? r * nx + c : -1;
+                    on2 = (lf >= 0 && rt >= 0) && ((inside(lf) && below(rt)) || (inside(rt) && below(lf)));
+                }
+                if (on2 && b < 0) b = r;
+                if (!on2 && b >= 0) { segs.push([[lat(b), lon(c)], [lat(r), lon(c)]]); b = -1; }
+            }
+        }
+        return segs;
+    }
+    function drawOutlines() {
+        outGroup.clearLayers();
+        if (!lastMean) return;
+        OUT_LEVELS.forEach(function (lv) {
+            if (!OUT_ON[lv]) return;
+            var segs = outlineSegments(lastMean, lv);
+            if (!segs.length) return;
+            var base = {renderer: outRenderer, interactive: false, noClip: true, lineCap: 'butt'};
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#ffffff', weight: OUT_WEIGHT[lv] + 2, opacity: 0.8}, base)));
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#1a1a19', weight: OUT_WEIGHT[lv], opacity: 0.95}, base)));
+        });
+    }
+    window.__aodOutlines = {segments: function (lv) { return lastMean ? outlineSegments(lastMean, lv) : []; }, redraw: drawOutlines};   // for tests
 
     // ---- the cloud layer: the mean cloud fraction of the days, a white veil (loaded only while the layer is on) -----------------
     function renderCloud(grids) {
@@ -301,7 +380,10 @@ window.addEventListener('load', function () {
                 '<button type="button" data-m="range">Date range</button></div>' +
                 '<div class="pp-one"><label for="pp-date">Date</label><input type="date" id="pp-date"></div>' +
                 '<div class="pp-range"><label for="pp-from">From</label><input type="date" id="pp-from"><label for="pp-to">To</label><input type="date" id="pp-to"></div>' +
-                '<div class="pp-st"></div><div class="pp-cl"></div></div>';
+                '<div class="pp-st"></div><div class="pp-cl"></div>' +
+                '<div class="pp-out"><span>AOD outlines: areas at or above</span><div class="pp-ol">' +
+                OUT_LEVELS.map(function (lv) { return '<label><input type="checkbox" data-lv="' + lv + '"' + (OUT_ON[lv] ? ' checked' : '') + '> &ge;' + lv + '</label>'; }).join('') +
+                '</div></div></div>';
             L.DomEvent.disableClickPropagation(box);
             L.DomEvent.disableScrollPropagation(box);
             return box;
@@ -315,6 +397,12 @@ window.addEventListener('load', function () {
     }
     head.addEventListener('click', function () { fold(!box.classList.contains('pp-min')); });
     fold(phone);
+    var outEl = box.querySelector('.pp-out');
+    Array.prototype.forEach.call(outEl.querySelectorAll('input'), function (b) {
+        b.addEventListener('change', function () { OUT_ON[+b.getAttribute('data-lv')] = b.checked; drawOutlines(); });
+    });
+    function showOutRow() { outEl.style.display = map.hasLayer(aodGroup) ? '' : 'none'; }      // the row is only for the AOD layer
+    aodGroup.on('add remove', showOutRow); showOutRow();
     st = box.querySelector('.pp-st'); oneEl = box.querySelector('.pp-one'); rangeEl = box.querySelector('.pp-range');
     dateEl = box.querySelector('#pp-date'); fromEl = box.querySelector('#pp-from'); toEl = box.querySelector('#pp-to');
     btns = box.querySelectorAll('.pp-btns button');
