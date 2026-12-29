@@ -8,15 +8,15 @@ published to GitHub Pages.
 ## Reading the page
 
 The **Date** control at the top left chooses what the hotspot and AOD layers show: a **Single date** (the latest day when the page opens;
-pick any other day with the date box) or a **Date range** (From / To, up to 120 days). For a range the map draws every daytime detection
+pick any other day with the date box) or a **Date range** (From / To, up to 30 days; 14 on a phone). For a range the map draws every daytime detection
 of its days (both satellites, so the same fire seen by NOAA-20 and NOAA-21 is drawn twice when the pixels are apart; a fire seen on
 two days is drawn twice; smaller circles when there are very many, small squares above 30,000 detections) and the **mean AOD** of its days that
-have an AOD grid (the legend scale follows the data on screen); the text under the buttons says how many days each came from. On a phone
-the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 120 days (a range may cover all of them); a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
+have an AOD grid (the legend scale follows the data on screen; the colours use a square-root stretch so the common low values stay visible); the text under the buttons says how many days each came from. On a phone
+the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 30 days; a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
 Google Maps (pin or satellite view) and a **Copy lat, lon** button (copies e.g. `-2.48310, 113.23920`). On a phone the legend steps aside while a popup is open. The Night layer always shows the newest night.
 
 The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a line around the areas where the AOD on screen (the chosen day, or
-the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The lines follow the cell edges of the 0.1 degree grid, are
+the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The lines follow the cell edges of the AOD grid, are
 left open where there is no AOD (cloud gaps, the edge of the data), skip areas of fewer than 3 cells and cannot be clicked, so they do not block hotspots or the
 trend areas. 1, 2 and 3 are ticked when the page opens. The row shows only while the AOD layer is on.
 
@@ -58,10 +58,10 @@ default branch. A new place name is one entry in `regions.geojson`; any other pl
 ## Cache
 
 `data` branch: one small file per UTC day with all the daytime fire pixels of the whole domain and their repeat flag (`fires_YYYYMMDD.npz`, about 45 KB),
-the last 130 days, and one with the day's AOD averaged on a 0.1 degree grid (`aod_YYYYMMDD.npz`), the last 130 days, kept as a single
+the last 100 days, and one with the day's AOD of every satellite pixel averaged on a 0.025 degree grid, about 2.8 km (`aod_YYYYMMDD.npz`), the last 30 days (older AOD and cloud files are deleted), kept as a single
 force-pushed commit. The page reads the days it needs from `data/fires_YYYYMMDD.json` and `data/aod_YYYYMMDD.png` next to it
-(written by every run). The AOD days are downloaded newest first within their own time budget (`HOTSPOT_AOD_BUDGET_MIN`, 55 minutes;
-about 100 s per day). The cloud-mask grids (`cloud_YYYYMMDD.npz`, the last 40 days) work the same way but are heavier (about 590
+(written by every run). The AOD days are downloaded newest first within their own time budget (`HOTSPOT_AOD_BUDGET_MIN`, 70 minutes;
+about 3 minutes per day, so a rebuild of all 30 days takes a few runs). The cloud-mask grids (`cloud_YYYYMMDD.npz`, the last 30 days, on a 0.1 degree grid from every 5th pixel) work the same way but are heavier (about 590
 granules, 22 GB, 3 minutes a day), so they have their own budget (`HOTSPOT_CLOUD_BUDGET_MIN`, 40 minutes, about 14 days per run). A run only downloads the days that are missing or were fetched before
 their passes were all posted (about 30 s per day, so a first run for 90 days takes about 50 minutes). If a run runs out of its
 time budget (`HOTSPOT_BUDGET_MIN`) the older days are fetched on the next run and shown as missing until then.
@@ -70,7 +70,7 @@ time budget (`HOTSPOT_BUDGET_MIN`) the older days are fetched on the next run an
 
 * `script.py` - builds the map and the day files for the page
 * `fire_trend.py` - fire download, filtering, de-duplication, per-day cache, areas, daily series
-* `aod_grid.py` - AOD and cloud-mask download, daily 0.1 degree grids, per-day cache
+* `aod_grid.py` - AOD and cloud-mask download, daily grids (AOD 0.025 degree, cloud 0.1 degree), per-day cache
 * `period_panel.py` - the Date control and the hotspot / AOD / cloud layers (canvas, JavaScript)
 * `trend_panel.py` - the trend panel (inline SVG)
 * `regions.geojson` - area outlines from `model_forecast`: Natural Earth (public domain) and geoBoundaries gbOpen ADM2 (CC BY 4.0)

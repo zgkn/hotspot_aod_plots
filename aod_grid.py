@@ -4,7 +4,8 @@ Sources (NOAA open-data buckets, NOAA-20 and NOAA-21, the passes that start 02:3
 * "aod":   VIIRS-JRR-AOD, AOD550;
 * "cloud": VIIRS-JRR-CloudMask, CloudMask (0 clear, 1 probably clear, 2 probably cloudy, 3 cloudy). The value averaged is the share of
            pixels that are probably cloudy or cloudy, so a cell holds a cloud fraction from 0 to 1.
-Every granule is sub-sampled (every 5th pixel) and averaged into a STEP-degree grid; the day's grid is the mean over all its passes.
+Every granule is averaged into a grid (AOD: every pixel into 0.025 degree cells, about 2.8 km; cloud mask: every 5th pixel into 0.1 degree
+cells, it is much heavier); the day's grid is the mean over all its passes.
 It is cached as one small file per day and product (aod_YYYYMMDD.npz, cloud_YYYYMMDD.npz) next to the fire pixels, so a day is
 downloaded once, and exported as a grey-scale PNG that the page reads in the browser: the grey level is value x scale, NODATA where
 nothing was retrieved. The page averages the days of the chosen period.
@@ -22,28 +23,28 @@ from pathlib import Path
 
 import numpy as np
 
-STEP = 0.1                                       # degrees per cell
 AOD_Q = 0.025                                    # AOD per grey level; 254 levels reach 6.35
 NODATA = 255
-SUBSAMPLE = 5
 WINDOW = (datetime.time(2, 30), datetime.time(9, 30))      # UTC start times of the granules that are used
 COMPLETE_AFTER_HOUR = 10                         # a day is complete when fetched after this UTC hour (the window is posted by then)
 KEEP_DAYS = 40
 MIN_SHARE = 0.5                                  # a day with fewer files than this share of the day before's is still being posted
 
-# per product: bucket folder key in the satellite configs, variable, grey levels per unit, file stem
+# per product: bucket folder key in the satellite configs, variable, grey levels per unit, file stem, grid step (degrees), pixel sub-sampling
 KINDS = {
-    "aod": {"prefix_key": "aod_prefix", "var": "AOD550", "levels": 1 / AOD_Q, "stem": "aod"},
-    "cloud": {"prefix_key": "cloud_prefix", "var": "CloudMask", "levels": 250.0, "stem": "cloud"},
+    "aod": {"prefix_key": "aod_prefix", "var": "AOD550", "levels": 1 / AOD_Q, "stem": "aod", "step": 0.025, "sub": 1},
+    "cloud": {"prefix_key": "cloud_prefix", "var": "CloudMask", "levels": 250.0, "stem": "cloud", "step": 0.1, "sub": 5},
 }
 
 
 def rules(kind="aod"):
-    """The cache rules of a product; the AOD string is the one its first cache files were written with and must not change."""
+    """The cache rules of a product; a file made with other rules is fetched again. (The cloud string is the one its first cache
+    files were written with and must not change.)"""
     window = f"window={WINDOW[0]:%H:%M}-{WINDOW[1]:%H:%M}"
+    k = KINDS[kind]
     if kind == "aod":
-        return f"v1 step={STEP:g} q={AOD_Q:g} sub={SUBSAMPLE} {window}"
-    return f"v1 {kind} step={STEP:g} levels={KINDS[kind]['levels']:g} sub={SUBSAMPLE} {window}"
+        return f"v2 step={k['step']:g} q={AOD_Q:g} sub={k['sub']} {window}"
+    return f"v1 {kind} step={k['step']:g} levels={k['levels']:g} sub={k['sub']} {window}"
 
 
 RULES = rules("aod")
@@ -53,9 +54,10 @@ def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 
-def grid_shape(domain):
+def grid_shape(domain, kind="aod"):
     south, west, north, east = domain
-    return int(round((north - south) / STEP)), int(round((east - west) / STEP))
+    step = KINDS[kind]["step"]
+    return int(round((north - south) / step)), int(round((east - west) / step))
 
 
 # ------------------------------------------------------------------------------------------------------------ listing
@@ -93,7 +95,8 @@ def fetch_day(s3, files, domain, workers=8, kind="aod"):
     import xarray as xr
     south, west, north, east = domain
     var = KINDS[kind]["var"]
-    ny, nx = grid_shape(domain)
+    ny, nx = grid_shape(domain, kind)
+    step, sub = KINDS[kind]["step"], KINDS[kind]["sub"]
     sums = np.zeros(ny * nx)
     counts = np.zeros(ny * nx)
     tmp = tempfile.mkdtemp(prefix=f"{kind}_")
@@ -108,13 +111,13 @@ def fetch_day(s3, files, domain, workers=8, kind="aod"):
             with lock, xr.open_dataset(local, engine="netcdf4") as ds:
                 if not all(v in ds for v in (var, "Latitude", "Longitude")):
                     return i, None, None
-                a = ds[var].values[::SUBSAMPLE, ::SUBSAMPLE].ravel()
-                lat = ds["Latitude"].values[::SUBSAMPLE, ::SUBSAMPLE].ravel()
-                lon = ds["Longitude"].values[::SUBSAMPLE, ::SUBSAMPLE].ravel()
+                a = ds[var].values[::sub, ::sub].ravel()
+                lat = ds["Latitude"].values[::sub, ::sub].ravel()
+                lon = ds["Longitude"].values[::sub, ::sub].ravel()
             vals, ok = _pixel_values(kind, a)
             ok &= np.isfinite(lat) & np.isfinite(lon) & (lat >= south) & (lat < north) & (lon >= west) & (lon < east)
-            iy = np.clip(((north - lat[ok].astype("float64")) / STEP).astype(int), 0, ny - 1)
-            ix = np.clip(((lon[ok].astype("float64") - west) / STEP).astype(int), 0, nx - 1)
+            iy = np.clip(((north - lat[ok].astype("float64")) / step).astype(int), 0, ny - 1)
+            ix = np.clip(((lon[ok].astype("float64") - west) / step).astype(int), 0, nx - 1)
             return i, iy * nx + ix, vals[ok]
         except Exception as e:
             failed.append(f"{os.path.basename(key)}: {e}")

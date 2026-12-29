@@ -57,7 +57,7 @@ DEFAULT_AREA = "all"
 s3_client = boto3.client('s3', config=Config(signature_version=UNSIGNED, max_pool_connections=24,
                                              retries={'max_attempts': 8, 'mode': 'standard'}))
 
-AOD_DAYS = 120                                           # days of AOD (and of hotspots) the date control offers
+AOD_DAYS = 30                                            # days of AOD (and of hotspots) the date control offers; older AOD grids are deleted
 CLOUD_DAYS = 30                                          # days of cloud mask (about 3 minutes of download per day)
 
 
@@ -214,7 +214,7 @@ def main():
         print(f"[*] No EFIRE granules for {end_day + datetime.timedelta(days=1)} yet: the trend ends on {end_day}")
         more, left = fire_trend.refresh(CACHE_DIR, fire_dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=budget_s, workers=12)
         fetched += more
-    fire_trend.prune(CACHE_DIR, end_day, keep_days=max(fire_trend.KEEP_DAYS, AOD_DAYS + 10))
+    fire_trend.prune(CACHE_DIR, end_day)
     print(f"[*] Hotspot cache: {len(fetched)} days fetched, {len(left)} left for a later run (time budget {budget_s / 60:.0f} min)")
 
     # --- AOD: one grid per UTC day in the cache (a day is downloaded once, newest first, within a time budget) ---
@@ -222,7 +222,7 @@ def main():
     aod_dates = fire_trend.day_list(aod_end, AOD_DAYS)
     aod_budget_s = float(os.getenv("HOTSPOT_AOD_BUDGET_MIN", "35")) * 60
     aod_fetched, aod_left = aod_grid.refresh(CACHE_DIR, aod_dates, s3_client, SATELLITE_CONFIGS, domain, budget_s=aod_budget_s, workers=12)
-    aod_grid.prune(CACHE_DIR, aod_end, keep_days=AOD_DAYS + 10)
+    aod_grid.prune(CACHE_DIR, aod_end, keep_days=AOD_DAYS - 1)          # exactly the days shown
     aod_days = aod_grid.good_days(CACHE_DIR, aod_dates)
     print(f"[*] AOD cache: {len(aod_fetched)} days fetched, {len(aod_left)} left for a later run (time budget {aod_budget_s / 60:.0f} min); "
           f"{len(aod_days)} days to show, newest {aod_days[-1] if aod_days else 'none'}")
@@ -235,7 +235,7 @@ def main():
         cloud_dates = fire_trend.day_list(aod_end, CLOUD_DAYS)
         cloud_fetched, cloud_left = aod_grid.refresh(CACHE_DIR, cloud_dates, s3_client, SATELLITE_CONFIGS, domain,
                                                      budget_s=cloud_budget_s, workers=12, kind="cloud")
-        aod_grid.prune(CACHE_DIR, aod_end, keep_days=CLOUD_DAYS + 10, kind="cloud")
+        aod_grid.prune(CACHE_DIR, aod_end, keep_days=CLOUD_DAYS - 1, kind="cloud")
         cloud_days = aod_grid.good_days(CACHE_DIR, cloud_dates, kind="cloud")
         print(f"[*] Cloud mask cache: {len(cloud_fetched)} days fetched, {len(cloud_left)} left for a later run "
               f"(time budget {cloud_budget_s / 60:.0f} min); {len(cloud_days)} days to show, newest {cloud_days[-1] if cloud_days else 'none'}")
@@ -303,6 +303,7 @@ def main():
         layer.add_to(feature_groups["Area"])
         layer_names[a.id] = layer.get_name()
     period_info = {"domain": list(domain), "nx": aod_grid.grid_shape(domain)[1], "ny": aod_grid.grid_shape(domain)[0],
+                   "cnx": aod_grid.grid_shape(domain, "cloud")[1], "cny": aod_grid.grid_shape(domain, "cloud")[0],
                    "aodStep": aod_grid.AOD_Q, "cmap": cmap_lut(), "sats": list(fire_trend.SAT_ORDER),
                    "fires": fire_days, "partial": fire_partial, "aod": aod_shown, "cloud": cloud_shown,
                    "cloudLevels": aod_grid.KINDS["cloud"]["levels"],
@@ -355,8 +356,9 @@ def main():
         </div>
         <hr style="border: 0; border-top: 1px solid #333; margin: 6px 0;">
         <b class="lg-title" style="font-size: 12px; color: #fff; display: block; margin-bottom: 5px;">💨 Aerosol Loading (<span id="aod-title">AOD</span>)</b>
-        <div style="display: inline-block; width: 100%; height: 12px; background: linear-gradient(to right, #440154, #3b4cc0, #1fa0d0, #5fd35f, #ffea46, #fd1d24); border-radius: 2px; opacity: 0.8;"></div>
-        <div style="width: 100%; display: flex; justify-content: space-between; padding-top: 2px; font-size: 9px; color: #aaa;">
+        <div id="aod-bar" style="display: inline-block; width: 100%; height: 12px; background: linear-gradient(to right, #440154, #3b4cc0, #1fa0d0, #5fd35f, #ffea46, #fd1d24); border-radius: 2px; opacity: 0.9;"></div>
+        <div id="aod-ticks" style="position: relative; width: 100%; height: 11px; font-size: 9px; color: #ccc;"></div>
+        <div style="width: 100%; display: flex; justify-content: space-between; padding-top: 1px; font-size: 9px; color: #aaa;">
             <span>0.0 (Clear)</span>
             <span id="aod-max">5.0+ (Dense Plume)</span>
         </div>

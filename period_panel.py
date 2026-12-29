@@ -11,7 +11,7 @@ Clicking a hotspot opens its popup (with links to Google Maps) and not the trend
 """
 import json
 
-MAX_DAYS = 120                                   # a range may cover all the days the control offers (script.AOD_DAYS)
+MAX_DAYS = 30                                    # a range may cover all the days the control offers (script.AOD_DAYS)
 
 STYLE = """
 <style>
@@ -58,6 +58,7 @@ window.addEventListener('load', function () {
     var D = JSON.parse(document.getElementById('period-data').textContent);
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var S = D.domain[0], W = D.domain[1], N = D.domain[2], E = D.domain[3];
+    if (window.matchMedia('(max-width: 760px)').matches) D.maxDays = Math.min(D.maxDays, 14);       // the fine AOD grids are heavy for a phone
     var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     var firesCache = {}, gridCache = {}, seq = 0, lastCloudDays = [], cloudSeq = 0;
 
@@ -76,16 +77,17 @@ window.addEventListener('load', function () {
         });
         return firesCache[iso];
     }
+    function gridDims(kind) { return kind === 'cloud' ? [D.cnx, D.cny] : [D.nx, D.ny]; }       // the AOD grid is finer than the cloud grid
     function loadGrid(kind, iso) {               // data/aod_YYYYMMDD.png or data/cloud_YYYYMMDD.png: one grey level per cell, 255 = no data
         var cache = gridCache[kind] || (gridCache[kind] = {});
         if (!cache[iso]) cache[iso] = new Promise(function (res, rej) {
             var im = new Image();
             im.onload = function () {
-                var c = document.createElement('canvas');
-                c.width = D.nx; c.height = D.ny;
+                var c = document.createElement('canvas'), gx = gridDims(kind)[0], gy = gridDims(kind)[1];
+                c.width = gx; c.height = gy;
                 var x = c.getContext('2d', {willReadFrequently: true});
                 x.drawImage(im, 0, 0);
-                var px = x.getImageData(0, 0, D.nx, D.ny).data, g = new Uint8Array(D.nx * D.ny);
+                var px = x.getImageData(0, 0, gx, gy).data, g = new Uint8Array(gx * gy);
                 for (var i = 0; i < g.length; i++) g[i] = px[4 * i];
                 res(g);
             };
@@ -241,6 +243,19 @@ window.addEventListener('load', function () {
     if (D.night && D.night.n) nightLayer.setData(assemble([{iso: D.night.date, doc: D.night}]));
 
     // ---- the AOD of the period: the mean of the daily grids ---------------------------------------------------------------
+    function legendBar(top) {                    // the legend bar is the colour ramp itself; its numbers sit where the stretch puts them
+        var bar = document.getElementById('aod-bar'), tk = document.getElementById('aod-ticks'), stops = [], k, v;
+        if (bar) { for (k = 0; k <= 10; k++) { var l = D.cmap[Math.round(k * 25.5)]; stops.push('rgb(' + l[0] + ',' + l[1] + ',' + l[2] + ')'); }
+                   bar.style.background = 'linear-gradient(to right,' + stops.join(',') + ')'; }
+        if (tk) {
+            tk.innerHTML = '';
+            [0, 0.5, 1, 2, 3, 4, 5, 6].forEach(function (t) {
+                if (t > top) return;
+                var s = document.createElement('span'); s.textContent = t; s.style.cssText = 'position:absolute;top:0;transform:translateX(-50%);left:' + Math.max(3, Math.min(97, Math.sqrt(t / top) * 100)) + '%';
+                tk.appendChild(s);
+            });
+        }
+    }
     function renderAod(grids) {
         var n = D.nx * D.ny, sum = new Float32Array(n), cnt = new Uint8Array(n), i;
         grids.forEach(function (g) { for (i = 0; i < n; i++) { var v = g[i]; if (v !== 255) { sum[i] += v; cnt[i]++; } } });
@@ -251,11 +266,12 @@ window.addEventListener('load', function () {
         var x = c.getContext('2d'), img = x.createImageData(D.nx, D.ny), px = img.data;
         for (i = 0; i < n; i++) {
             if (!cnt[i]) continue;
-            var lut = D.cmap[Math.min(255, Math.round(sum[i] / cnt[i] * D.aodStep / top * 255))];
-            px[4 * i] = lut[0]; px[4 * i + 1] = lut[1]; px[4 * i + 2] = lut[2]; px[4 * i + 3] = 175;
+            var lut = D.cmap[Math.min(255, Math.round(Math.sqrt(Math.min(1, sum[i] / cnt[i] * D.aodStep / top)) * 255))];     // square-root stretch: the common low values show
+            px[4 * i] = lut[0]; px[4 * i + 1] = lut[1]; px[4 * i + 2] = lut[2]; px[4 * i + 3] = 205;
         }
         x.putImageData(img, 0, 0);
         aodImg.setUrl(grids.length ? c.toDataURL('image/png') : BLANK);
+        if (grids.length) legendBar(top);
         lastMean = null;
         if (grids.length) {
             var mean = new Float32Array(n);
@@ -267,7 +283,7 @@ window.addEventListener('load', function () {
     }
 
     // ---- outlines of the areas at or above an AOD level (the mean AOD on screen), on the cell edges of the grid ---------------
-    var OUT_LEVELS = [0.5, 1, 2, 3, 4, 5], OUT_MIN_CELLS = 3, lastMean = null;
+    var OUT_LEVELS = [0.5, 1, 2, 3, 4, 5], OUT_MIN_CELLS = Math.max(3, Math.round(3 * Math.pow(0.1 / ((N - S) / D.ny), 2))), lastMean = null;      // about 300 km2
     var OUT_WEIGHT = {0.5: 1.2, 1: 1.5, 2: 1.9, 3: 2.3, 4: 2.7, 5: 3.1};
     var OUT_ON = {0.5: false, 1: true, 2: true, 3: true, 4: false, 5: false};
     if (!map.getPane('aodOut')) { var op = map.createPane('aodOut'); op.style.zIndex = 415; op.style.pointerEvents = 'none'; }
@@ -336,10 +352,10 @@ window.addEventListener('load', function () {
 
     // ---- the cloud layer: the mean cloud fraction of the days, a white veil (loaded only while the layer is on) -----------------
     function renderCloud(grids) {
-        var n = D.nx * D.ny, sum = new Float32Array(n), cnt = new Uint8Array(n), i;
+        var n = D.cnx * D.cny, sum = new Float32Array(n), cnt = new Uint8Array(n), i;
         grids.forEach(function (g) { for (i = 0; i < n; i++) { var v = g[i]; if (v !== 255) { sum[i] += v; cnt[i]++; } } });
-        var c = document.createElement('canvas'); c.width = D.nx; c.height = D.ny;
-        var x = c.getContext('2d'), img = x.createImageData(D.nx, D.ny), px = img.data;
+        var c = document.createElement('canvas'); c.width = D.cnx; c.height = D.cny;
+        var x = c.getContext('2d'), img = x.createImageData(D.cnx, D.cny), px = img.data;
         for (i = 0; i < n; i++) {
             if (!cnt[i]) continue;
             var f = Math.min(1, sum[i] / cnt[i] / D.cloudLevels);
