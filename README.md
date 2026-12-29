@@ -15,6 +15,11 @@ have an AOD grid (the legend scale follows the data on screen; the colours use a
 the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 30 days; a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
 Google Maps (pin or satellite view) and a **Copy lat, lon** button (copies e.g. `-2.48310, 113.23920`). On a phone the legend steps aside while a popup is open. The Night layer always shows the newest night.
 
+**Cloud filter:** AOD pixels that the product itself flags as affected by cloud are dropped before the averaging: external cloud mask probably
+cloudy or cloudy, cloud shadow, the retrieval's cloudy / cirrus / thin-cirrus tests, and next to cloud or snow (about 14% of the valid pixels in a
+test over the region). Probably-clear pixels are kept. This removes the saturated 5.0 values, which turned out to be cloud mistaken for aerosol
+(about 94% of them carry the cloudy flag); cloudy areas now show no AOD. Heavy smoke can still be dropped when the cloud mask takes it for cloud.
+
 The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a line around the areas where the AOD on screen (the chosen day, or
 the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The lines follow the cell edges of the AOD grid, are
 left open where there is no AOD (cloud gaps, the edge of the data), skip areas of fewer than 3 cells and cannot be clicked, so they do not block hotspots or the

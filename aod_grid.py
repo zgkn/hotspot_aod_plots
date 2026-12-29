@@ -1,7 +1,7 @@
 """Daily VIIRS grids (AOD and cloud mask), cached per UTC day, for the date control of the map.
 
 Sources (NOAA open-data buckets, NOAA-20 and NOAA-21, the passes that start 02:30-09:30 UTC, the daytime passes over the domain):
-* "aod":   VIIRS-JRR-AOD, AOD550;
+* "aod":   VIIRS-JRR-AOD, AOD550, without the pixels that the product flags as affected by cloud (see cloud_flagged);
 * "cloud": VIIRS-JRR-CloudMask, CloudMask (0 clear, 1 probably clear, 2 probably cloudy, 3 cloudy). The value averaged is the share of
            pixels that are probably cloudy or cloudy, so a cell holds a cloud fraction from 0 to 1.
 Every granule is averaged into a grid (AOD: every pixel into 0.025 degree cells, about 2.8 km; cloud mask: every 5th pixel into 0.1 degree
@@ -43,7 +43,7 @@ def rules(kind="aod"):
     window = f"window={WINDOW[0]:%H:%M}-{WINDOW[1]:%H:%M}"
     k = KINDS[kind]
     if kind == "aod":
-        return f"v2 step={k['step']:g} q={AOD_Q:g} sub={k['sub']} {window}"
+        return f"v3 step={k['step']:g} q={AOD_Q:g} sub={k['sub']} cloudfilter=1 {window}"
     return f"v1 {kind} step={k['step']:g} levels={k['levels']:g} sub={k['sub']} {window}"
 
 
@@ -81,6 +81,20 @@ def list_files(s3, sat_configs, date, kind="aod"):
 
 
 # ------------------------------------------------------------------------------------------------------------ fetching
+# the AOD product's own flags (VIIRS JRR AOD): a pixel is dropped when any of them says cloud is involved
+QC_VARS = ("QCExtn", "QCTest", "QCRet")
+
+
+def cloud_flagged(qext, qtest, qret):
+    """True where the AOD retrieval is affected by cloud: external cloud mask probably cloudy / cloudy (QCExtn bits 0-1 >= 2),
+    cloud shadow (QCExtn bit 3), the retrieval's own tests cloudy / cirrus / thin cirrus (QCTest bits 0-2), or adjacent to cloud
+    or snow (QCRet bit 7). Missing flags (NaN) count as clear."""
+    qe = np.nan_to_num(qext).astype(np.int32)
+    qt = np.nan_to_num(qtest).astype(np.int32)
+    qr = np.nan_to_num(qret).astype(np.int32)
+    return ((qe & 3) >= 2) | ((qe & 8) > 0) | ((qt & 7) > 0) | ((qr & 128) > 0)
+
+
 def _pixel_values(kind, raw):
     """(values, ok) of the sub-sampled pixels: AOD itself, or 1 for a cloudy and 0 for a clear pixel of the cloud mask."""
     raw = raw.astype("float64")
@@ -102,6 +116,8 @@ def fetch_day(s3, files, domain, workers=8, kind="aod"):
     tmp = tempfile.mkdtemp(prefix=f"{kind}_")
     lock = threading.Lock()                      # the HDF5 library is not thread safe: only the downloads run in parallel
     failed = []
+    stats_lock = threading.Lock()
+    stats = {"valid": 0, "dropped": 0}
 
     def work(i, item):
         bucket, key = item
@@ -109,13 +125,20 @@ def fetch_day(s3, files, domain, workers=8, kind="aod"):
         try:
             s3.download_file(bucket, key, local)
             with lock, xr.open_dataset(local, engine="netcdf4") as ds:
-                if not all(v in ds for v in (var, "Latitude", "Longitude")):
+                needed = (var, "Latitude", "Longitude") + (QC_VARS if kind == "aod" else ())
+                if not all(v in ds for v in needed):
                     return i, None, None
                 a = ds[var].values[::sub, ::sub].ravel()
                 lat = ds["Latitude"].values[::sub, ::sub].ravel()
                 lon = ds["Longitude"].values[::sub, ::sub].ravel()
+                if kind == "aod":
+                    bad = cloud_flagged(*(ds[v].values[::sub, ::sub].ravel() for v in QC_VARS))
             vals, ok = _pixel_values(kind, a)
             ok &= np.isfinite(lat) & np.isfinite(lon) & (lat >= south) & (lat < north) & (lon >= west) & (lon < east)
+            if kind == "aod":
+                with stats_lock:
+                    stats["valid"] += int(ok.sum()); stats["dropped"] += int((ok & bad).sum())
+                ok &= ~bad
             iy = np.clip(((north - lat[ok].astype("float64")) / step).astype(int), 0, ny - 1)
             ix = np.clip(((lon[ok].astype("float64") - west) / step).astype(int), 0, nx - 1)
             return i, iy * nx + ix, vals[ok]
@@ -142,6 +165,8 @@ def fetch_day(s3, files, domain, workers=8, kind="aod"):
         print(f"[!] {len(failed)} {kind} granules failed, for example {failed[0]}")
     meta = {"fetched_at": utc_now().isoformat(timespec="seconds"), "rules": rules(kind), "n_files": len(files), "failed": len(failed),
             "cells": int(has.sum())}
+    if kind == "aod":
+        meta.update({"px_valid": stats["valid"], "px_cloud_dropped": stats["dropped"]})
     return grid.reshape(ny, nx), meta
 
 
@@ -213,7 +238,9 @@ def refresh(cache_dir, dates, s3, sat_configs, domain, budget_s=2100, workers=8,
         grid, meta = fetch_day(s3, files, domain, workers, kind)
         save_day(cache_dir, date, grid, meta, kind)
         fetched.append(date)
-        print(f"[*] {kind} {date}: {meta['cells']} cells from {len(files)} granules ({time.monotonic() - t0:.0f} s)")
+        dropped = (f", {100 * meta['px_cloud_dropped'] / max(meta['px_valid'], 1):.1f}% of the pixels dropped as cloud-affected"
+                   if "px_valid" in meta else "")
+        print(f"[*] {kind} {date}: {meta['cells']} cells from {len(files)} granules{dropped} ({time.monotonic() - t0:.0f} s)")
     return fetched, sorted(left)
 
 
