@@ -362,7 +362,7 @@ def main():
             <span>0.0 (Clear)</span>
             <span id="aod-max">5.0+ (Dense Plume)</span>
         </div>
-        <div style="font-size: 9px; color: #aaa; padding-top: 3px;">Magenta lines: areas at or above the AOD levels ticked in the date box. Cloud-flagged pixels are removed. Click the map for the AOD value.</div>
+        <div style="font-size: 9px; color: #aaa; padding-top: 3px;">Each colour is a 0.2 band of AOD (fixed scale, 0 to 5). Magenta lines: areas at or above the AOD levels ticked in the date box. Cloud-flagged pixels are removed. Click the map for the AOD value.</div>
         <div id="lg-cloud" style="display: none;">
             <hr style="border: 0; border-top: 1px solid #333; margin: 6px 0;">
             <b class="lg-title" style="font-size: 12px; color: #fff; display: block; margin-bottom: 5px;">☁️ Cloud fraction (<span id="cloud-title">cloud</span>)</b>

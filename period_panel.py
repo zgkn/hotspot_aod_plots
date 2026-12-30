@@ -263,17 +263,26 @@ window.addEventListener('load', function () {
     window.__aodReadout = aodReadout;            // for tests
 
     // ---- the AOD of the period: the mean of the daily grids ---------------------------------------------------------------
-    function legendBar(top) {                    // the legend bar is the colour ramp itself; its numbers sit where the stretch puts them
-        var bar = document.getElementById('aod-bar'), tk = document.getElementById('aod-ticks'), stops = [], k, v;
-        if (bar) { for (k = 0; k <= 10; k++) { var l = D.cmap[Math.round(k * 25.5)]; stops.push('rgb(' + l[0] + ',' + l[1] + ',' + l[2] + ')'); }
-                   bar.style.background = 'linear-gradient(to right,' + stops.join(',') + ')'; }
+    // flat colours: one per AOD_BAND of AOD, on a fixed scale of 0 to AOD_TOP (the same on every day), picked evenly from the turbo ramp
+    var AOD_BAND = 0.2, AOD_TOP = 5, AOD_NB = Math.round(AOD_TOP / AOD_BAND);
+    function bandOf(v) { return Math.max(0, Math.min(AOD_NB - 1, Math.floor(v / AOD_BAND + 1e-6))); }
+    function bandColour(b) { return D.cmap[Math.min(255, Math.round((0.08 + 0.89 * (b + 0.5) / AOD_NB) * 255))]; }
+    function legendBar() {                       // the legend bar is the bands themselves, evenly spaced, with the numbers under them
+        var bar = document.getElementById('aod-bar'), tk = document.getElementById('aod-ticks'), stops = [], b, l;
+        if (bar) {
+            for (b = 0; b < AOD_NB; b++) {
+                l = bandColour(b); var c = 'rgb(' + l[0] + ',' + l[1] + ',' + l[2] + ')';
+                stops.push(c + ' ' + (b / AOD_NB * 100) + '%', c + ' ' + ((b + 1) / AOD_NB * 100) + '%');
+            }
+            bar.style.background = 'linear-gradient(to right,' + stops.join(',') + ')';
+        }
         if (tk) {
             tk.innerHTML = '';
-            [0, 0.5, 1, 2, 3, 4, 5, 6].forEach(function (t) {
-                if (t > top) return;
-                var s = document.createElement('span'); s.textContent = t; s.style.cssText = 'position:absolute;top:0;transform:translateX(-50%);left:' + Math.max(3, Math.min(97, Math.sqrt(t / top) * 100)) + '%';
-                tk.appendChild(s);
-            });
+            for (var t = 0; t <= AOD_TOP + 1e-9; t += 0.5) {
+                var sp = document.createElement('span'); sp.textContent = t;
+                sp.style.cssText = 'position:absolute;top:0;transform:translateX(-50%);left:' + Math.max(3, Math.min(97, t / AOD_TOP * 100)) + '%';
+                tk.appendChild(sp);
+            }
         }
     }
     // Leaflet stretches an image evenly in Web Mercator, but the grids are even in latitude: re-sample the rows so that every row
@@ -294,19 +303,16 @@ window.addEventListener('load', function () {
     function renderAod(grids) {
         var n = D.nx * D.ny, sum = new Float32Array(n), cnt = new Uint8Array(n), i;
         grids.forEach(function (g) { for (i = 0; i < n; i++) { var v = g[i]; if (v !== 255) { sum[i] += v; cnt[i]++; } } });
-        var max = 0;
-        for (i = 0; i < n; i++) if (cnt[i]) { var m = sum[i] / cnt[i] * D.aodStep; if (m > max) max = m; }
-        var top = Math.max(1, Math.ceil(max - 1e-9));
         var c = document.createElement('canvas'); c.width = D.nx; c.height = D.ny;
         var x = c.getContext('2d'), img = x.createImageData(D.nx, D.ny), px = img.data;
         for (i = 0; i < n; i++) {
             if (!cnt[i]) continue;
-            var lut = D.cmap[Math.min(255, Math.round(Math.sqrt(Math.min(1, sum[i] / cnt[i] * D.aodStep / top)) * 255))];     // square-root stretch: the common low values show
+            var lut = bandColour(bandOf(sum[i] / cnt[i] * D.aodStep));
             px[4 * i] = lut[0]; px[4 * i + 1] = lut[1]; px[4 * i + 2] = lut[2]; px[4 * i + 3] = 205;
         }
         x.putImageData(img, 0, 0);
         aodImg.setUrl(grids.length ? toMercator(c).toDataURL('image/png') : BLANK);
-        if (grids.length) legendBar(top);
+        if (grids.length) legendBar();
         lastMean = null;
         if (grids.length) {
             var mean = new Float32Array(n);
@@ -314,7 +320,7 @@ window.addEventListener('load', function () {
             lastMean = mean;
         }
         drawOutlines();
-        return grids.length ? top : null;
+        return grids.length ? AOD_TOP : null;
     }
 
     // ---- outlines of the areas at or above an AOD level (the mean AOD on screen), on the cell edges of the grid ---------------
@@ -558,7 +564,7 @@ window.addEventListener('load', function () {
             var aodTitle = document.getElementById('aod-title'), aodMax = document.getElementById('aod-max');
             aodLabel = grids.length ? (one ? label(aodShown || from) : 'mean of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's')) : '';
             if (aodTitle) aodTitle.textContent = one ? (grids.length ? 'AOD ' + label(aodShown || from) : 'AOD') : 'mean AOD of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's');
-            if (aodMax && top) aodMax.innerHTML = top.toFixed(1) + '+ (Dense Plume)';
+            if (aodMax) aodMax.innerHTML = AOD_TOP.toFixed(1) + '+ (Dense Plume)';
             var failed = (fireDays.length - fparts.length) + (aodDays.length - grids.length);
             var txt;
             if (one) {

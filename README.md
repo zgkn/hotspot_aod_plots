@@ -11,7 +11,7 @@ The **Date** control at the top left chooses what the hotspot and AOD layers sho
 pick any other day with the date box) or a **Date range** (From / To, up to 30 days; 14 on a phone). For a range the map draws every daytime detection
 of its days (both satellites, so the same fire seen by NOAA-20 and NOAA-21 is drawn twice when the pixels are apart; a fire seen on
 two days is drawn twice; smaller circles when there are very many, small squares above 30,000 detections) and the **mean AOD** of its days that
-have an AOD grid (the legend scale follows the data on screen; the colours use a square-root stretch so the common low values stay visible); the text under the buttons says how many days each came from. On a phone
+have an AOD grid (the colours are flat bands of 0.2 AOD on a fixed scale of 0 to 5, the same on every day, linear, so the legend bar can be read directly; values above 5 take the top colour); the text under the buttons says how many days each came from. On a phone
 the control is a small pill with the choice on it: tap it to open it. Hotspots and AOD go back 30 days; a date without AOD data shows no AOD. Tapping a hotspot shows its popup, with links to open the spot in
 Google Maps (pin or satellite view) and a **Copy lat, lon** button (copies e.g. `-2.48310, 113.23920`). On a phone the legend steps aside while a popup is open. The Night layer always shows the newest night.
 
