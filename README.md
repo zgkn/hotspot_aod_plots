@@ -20,10 +20,12 @@ cloudy or cloudy, cloud shadow, the retrieval's cloudy / cirrus / thin-cirrus te
 test over the region). Probably-clear pixels are kept. This removes the saturated 5.0 values, which turned out to be cloud mistaken for aerosol
 (about 94% of them carry the cloudy flag); cloudy areas now show no AOD. Heavy smoke can still be dropped when the cloud mask takes it for cloud.
 
-The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a line around the areas where the AOD on screen (the chosen day, or
-the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The lines follow the cell edges of the AOD grid, are
-left open where there is no AOD (cloud gaps, the edge of the data), skip areas of fewer than 3 cells and cannot be clicked, so they do not block hotspots or the
-trend areas. 1, 2 and 3 are ticked when the page opens. The row shows only while the AOD layer is on.
+The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a contour line around the areas where the AOD on screen (the
+chosen day, or the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The AOD is smoothed a little first (about
+4 km) so the lines follow the colours and not the pixel noise, then contoured (marching squares). Features narrower than about 3 cells (8 km), such as a
+one-cell rim along a shore, are smoothed away, areas under about 75 km2 are skipped, a line stays open where there is no AOD nearby (cloud gaps, the
+edge of the data), and the lines cannot be clicked, so they do not block hotspots or the trend areas. 1, 2 and 3 are ticked when the page opens, the 0.5
+line is dashed, higher levels are heavier. The row shows only while the AOD layer is on.
 
 The **Cloud mask** layer (in the layer menu, off until ticked) is a white veil: the share of the satellite pixels that were cloudy or
 probably cloudy (VIIRS JRR cloud mask, NOAA-20 and NOAA-21, the same afternoon passes as the AOD), averaged on a 0.1 degree grid; the

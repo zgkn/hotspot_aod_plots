@@ -283,55 +283,89 @@ window.addEventListener('load', function () {
     }
 
     // ---- outlines of the areas at or above an AOD level (the mean AOD on screen), on the cell edges of the grid ---------------
-    var OUT_LEVELS = [0.5, 1, 2, 3, 4, 5], OUT_MIN_CELLS = Math.max(3, Math.round(3 * Math.pow(0.1 / ((N - S) / D.ny), 2))), lastMean = null;      // about 300 km2
+    var OUT_LEVELS = [0.5, 1, 2, 3, 4, 5], OUT_MIN_CELLS = Math.max(3, Math.round(12 * Math.pow(0.025 / ((N - S) / D.ny), 2))), lastMean = null;      // about 75 km2 at 0.025 degree
     var OUT_WEIGHT = {0.5: 1.2, 1: 1.5, 2: 1.9, 3: 2.3, 4: 2.7, 5: 3.1};
     var OUT_ON = {0.5: false, 1: true, 2: true, 3: true, 4: false, 5: false};
     if (!map.getPane('aodOut')) { var op = map.createPane('aodOut'); op.style.zIndex = 415; op.style.pointerEvents = 'none'; }
     var outRenderer = L.canvas({pane: 'aodOut'}), outGroup = L.layerGroup();
     aodGroup.addLayer(outGroup);
-    function outlineSegments(mean, lv) {      // [[[lat, lon], [lat, lon]], ...]: the edges between a cell >= lv and a cell with AOD below lv
-        var nx = D.nx, ny = D.ny, n = nx * ny, i, r, c;
-        var lab = new Int32Array(n), size = [0], stack = new Int32Array(n), k = 0;
-        for (i = 0; i < n; i++) {                 // 4-connected areas; the small ones are dropped (speckle)
-            if (lab[i] || mean[i] < lv) continue;
-            k++; var sp = 0, cntc = 0; stack[sp++] = i; lab[i] = k;
+    // The lines are contours of the AOD smoothed a little (about 3 km, gaps in the data are bridged only where data is close), drawn
+    // with marching squares, so they follow the colours instead of the pixel noise; open where there is no data nearby.
+    var lastSmooth = null;
+    function smoothField(mean) {              // normalised Gaussian smoothing: {v: value, ok: 1 where enough data is near}
+        var nx = D.nx, ny = D.ny, n = nx * ny, R = 3, k = [], ks = 0, j, i, r, c;
+        for (j = -R; j <= R; j++) { var w = Math.exp(-j * j / 4.5); k.push(w); ks += w; }
+        var num = new Float32Array(n), den = new Float32Array(n), tn = new Float32Array(n), td = new Float32Array(n);
+        for (r = 0; r < ny; r++) {                // along the columns
+            var o = r * nx;
+            for (c = 0; c < nx; c++) {
+                var sn = 0, sd = 0;
+                for (j = -R; j <= R; j++) {
+                    var cc = c + j; if (cc < 0 || cc >= nx) continue;
+                    var v = mean[o + cc]; if (v < 0) continue;
+                    sn += k[j + R] * v; sd += k[j + R];
+                }
+                tn[o + c] = sn; td[o + c] = sd;
+            }
+        }
+        for (r = 0; r < ny; r++) {                // along the rows
+            for (c = 0; c < nx; c++) {
+                var sn2 = 0, sd2 = 0;
+                for (j = -R; j <= R; j++) {
+                    var rr = r + j; if (rr < 0 || rr >= ny) continue;
+                    var idx = rr * nx + c; sn2 += k[j + R] * tn[idx]; sd2 += k[j + R] * td[idx];
+                }
+                i = r * nx + c; num[i] = sn2; den[i] = sd2;
+            }
+        }
+        var full = ks * ks, ok = new Uint8Array(n), v2 = num;
+        for (i = 0; i < n; i++) { if (den[i] >= 0.4 * full) { ok[i] = 1; v2[i] = num[i] / den[i]; } }
+        return {v: v2, ok: ok};
+    }
+    function outlineSegments(mean, lv) {      // [[[lat, lon], [lat, lon]], ...]
+        if (!lastSmooth || lastSmooth.src !== mean) lastSmooth = Object.assign(smoothField(mean), {src: mean});
+        var f = lastSmooth.v, okf = lastSmooth.ok, nx = D.nx, ny = D.ny, n = nx * ny, i, r, c;
+        var val = f;
+        // areas with fewer than OUT_MIN_CELLS cells at or above the level are speckle: treated as below
+        var lab = new Int32Array(n), stack = new Int32Array(n), small = new Uint8Array(n), members = [];
+        for (i = 0; i < n; i++) {
+            if (lab[i] || !okf[i] || f[i] < lv) continue;
+            var sp = 0, cnt2 = 0; stack[sp++] = i; lab[i] = 1; members.length = 0;
             while (sp) {
-                var j = stack[--sp]; cntc++;
-                r = (j / nx) | 0; c = j - r * nx;
-                if (c > 0 && !lab[j - 1] && mean[j - 1] >= lv) { lab[j - 1] = k; stack[sp++] = j - 1; }
-                if (c < nx - 1 && !lab[j + 1] && mean[j + 1] >= lv) { lab[j + 1] = k; stack[sp++] = j + 1; }
-                if (r > 0 && !lab[j - nx] && mean[j - nx] >= lv) { lab[j - nx] = k; stack[sp++] = j - nx; }
-                if (r < ny - 1 && !lab[j + nx] && mean[j + nx] >= lv) { lab[j + nx] = k; stack[sp++] = j + nx; }
+                var q = stack[--sp]; cnt2++; if (cnt2 <= OUT_MIN_CELLS) members.push(q);
+                r = (q / nx) | 0; c = q - r * nx;
+                if (c > 0 && !lab[q - 1] && okf[q - 1] && f[q - 1] >= lv) { lab[q - 1] = 1; stack[sp++] = q - 1; }
+                if (c < nx - 1 && !lab[q + 1] && okf[q + 1] && f[q + 1] >= lv) { lab[q + 1] = 1; stack[sp++] = q + 1; }
+                if (r > 0 && !lab[q - nx] && okf[q - nx] && f[q - nx] >= lv) { lab[q - nx] = 1; stack[sp++] = q - nx; }
+                if (r < ny - 1 && !lab[q + nx] && okf[q + nx] && f[q + nx] >= lv) { lab[q + nx] = 1; stack[sp++] = q + nx; }
             }
-            size.push(cntc);
+            if (cnt2 < OUT_MIN_CELLS) for (var m = 0; m < members.length; m++) small[members[m]] = 1;
         }
-        function inside(j) { return lab[j] > 0 && size[lab[j]] >= OUT_MIN_CELLS; }
-        function below(j) { return mean[j] >= 0 && mean[j] < lv; }       // has AOD, and less than the level
-        var step = (N - S) / ny, segs = [], a, b;
-        function lat(row) { return N - row * step; }
-        function lon(col) { return W + col * step; }
-        for (r = 0; r <= ny; r++) {               // horizontal edges on the line between row r-1 and row r, merged along the columns
-            a = -1;
-            for (c = 0; c <= nx; c++) {
-                var on = false;
-                if (c < nx) {
-                    var up = r > 0 ? r * nx - nx + c : -1, dn = r < ny ? r * nx + c : -1;
-                    on = (up >= 0 && dn >= 0) && ((inside(up) && below(dn)) || (inside(dn) && below(up)));
+        var step = (N - S) / ny, segs = [];
+        function la(row) { return N - (row + 0.5) * step; }
+        function lo(col) { return W + (col + 0.5) * step; }
+        function g(ix) { return small[ix] ? lv - 1 : f[ix]; }
+        for (r = 0; r < ny - 1; r++) {
+            for (c = 0; c < nx - 1; c++) {
+                var ia = r * nx + c, ib = ia + 1, id = ia + nx, ic = id + 1;
+                if (!(okf[ia] && okf[ib] && okf[ic] && okf[id])) continue;
+                var va = g(ia), vb = g(ib), vc = g(ic), vd = g(id);
+                var code = (va >= lv ? 1 : 0) | (vb >= lv ? 2 : 0) | (vc >= lv ? 4 : 0) | (vd >= lv ? 8 : 0);
+                if (code === 0 || code === 15) continue;
+                var T = [la(r), lo(c) + (lv - va) / (vb - va) * step],                      // top edge (a-b)
+                    Rt = [la(r) - (lv - vb) / (vc - vb) * step, lo(c + 1)],                  // right edge (b-c)
+                    B = [la(r + 1), lo(c) + (lv - vd) / (vc - vd) * step],                   // bottom edge (d-c)
+                    Lf = [la(r) - (lv - va) / (vd - va) * step, lo(c)];                      // left edge (a-d)
+                switch (code) {
+                    case 1: case 14: segs.push([Lf, T]); break;
+                    case 2: case 13: segs.push([T, Rt]); break;
+                    case 3: case 12: segs.push([Lf, Rt]); break;
+                    case 4: case 11: segs.push([Rt, B]); break;
+                    case 6: case 9: segs.push([T, B]); break;
+                    case 7: case 8: segs.push([Lf, B]); break;
+                    case 5: if ((va + vb + vc + vd) / 4 >= lv) { segs.push([T, Rt]); segs.push([Lf, B]); } else { segs.push([Lf, T]); segs.push([Rt, B]); } break;
+                    case 10: if ((va + vb + vc + vd) / 4 >= lv) { segs.push([Lf, T]); segs.push([Rt, B]); } else { segs.push([T, Rt]); segs.push([Lf, B]); } break;
                 }
-                if (on && a < 0) a = c;
-                if (!on && a >= 0) { segs.push([[lat(r), lon(a)], [lat(r), lon(c)]]); a = -1; }
-            }
-        }
-        for (c = 0; c <= nx; c++) {               // vertical edges on the line between column c-1 and column c, merged along the rows
-            b = -1;
-            for (r = 0; r <= ny; r++) {
-                var on2 = false;
-                if (r < ny) {
-                    var lf = c > 0 ? r * nx + c - 1 : -1, rt = c < nx ? r * nx + c : -1;
-                    on2 = (lf >= 0 && rt >= 0) && ((inside(lf) && below(rt)) || (inside(rt) && below(lf)));
-                }
-                if (on2 && b < 0) b = r;
-                if (!on2 && b >= 0) { segs.push([[lat(b), lon(c)], [lat(r), lon(c)]]); b = -1; }
             }
         }
         return segs;
@@ -344,11 +378,11 @@ window.addEventListener('load', function () {
             var segs = outlineSegments(lastMean, lv);
             if (!segs.length) return;
             var base = {renderer: outRenderer, interactive: false, noClip: true, lineCap: 'butt'};
-            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#ffffff', weight: OUT_WEIGHT[lv] + 2, opacity: 0.8}, base)));
-            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#1a1a19', weight: OUT_WEIGHT[lv], opacity: 0.95}, base)));
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#ffffff', weight: OUT_WEIGHT[lv] + 1.6, opacity: 0.75}, base)));
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#1a1a19', weight: OUT_WEIGHT[lv], opacity: 0.95, dashArray: lv === 0.5 ? '5 4' : null}, base)));
         });
     }
-    window.__aodOutlines = {segments: function (lv) { return lastMean ? outlineSegments(lastMean, lv) : []; }, redraw: drawOutlines};   // for tests
+    window.__aodOutlines = {field: function () { return {mean: lastMean, smooth: lastSmooth}; }, segments: function (lv) { return lastMean ? outlineSegments(lastMean, lv) : []; }, redraw: drawOutlines};   // for tests
 
     // ---- the cloud layer: the mean cloud fraction of the days, a white veil (loaded only while the layer is on) -----------------
     function renderCloud(grids) {
