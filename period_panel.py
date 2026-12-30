@@ -242,6 +242,26 @@ window.addEventListener('load', function () {
     // night: the newest night, from the page itself
     if (D.night && D.night.n) nightLayer.setData(assemble([{iso: D.night.date, doc: D.night}]));
 
+    // ---- click readout: the AOD value of the cell under a click or tap (the mean on screen), while the AOD layer is on -----------
+    var aodLabel = '', readTimer = null;
+    function aodReadout(ll) {
+        var step = (N - S) / D.ny, col = Math.floor((ll.lng - W) / step), row = Math.floor((N - ll.lat) / step), body;
+        if (!lastMean || col < 0 || col >= D.nx || row < 0 || row >= D.ny) return;
+        var v = lastMean[row * D.nx + col];
+        body = (v < 0 ? '<b>No AOD here</b><br><span style="color:#666">cloud, no satellite pass, or outside the data</span>'
+                      : '<b>AOD ' + v.toFixed(2) + '</b>' + (v >= 5 - 1e-6 ? ' <span style="color:#666">(top of the retrieval range)</span>' : ''))
+             + '<br><span style="color:#666">' + aodLabel + '<br>' + Math.abs(ll.lat).toFixed(3) + (ll.lat < 0 ? '\u00b0S, ' : '\u00b0N, ') + ll.lng.toFixed(3) + '\u00b0E</span>';
+        L.popup({maxWidth: 220}).setLatLng(ll).setContent(body).openOn(map);
+    }
+    map.on('click', function (e) {               // after the hotspot handler: a hotspot's own popup wins
+        if (e.originalEvent && e.originalEvent.__hot) return;
+        clearTimeout(readTimer);
+        if (!map.hasLayer(aodGroup)) return;
+        readTimer = setTimeout(function () { aodReadout(e.latlng); }, 260);      // not on the first tap of a double-tap zoom
+    });
+    map.on('dblclick', function () { clearTimeout(readTimer); });
+    window.__aodReadout = aodReadout;            // for tests
+
     // ---- the AOD of the period: the mean of the daily grids ---------------------------------------------------------------
     function legendBar(top) {                    // the legend bar is the colour ramp itself; its numbers sit where the stretch puts them
         var bar = document.getElementById('aod-bar'), tk = document.getElementById('aod-ticks'), stops = [], k, v;
@@ -536,6 +556,7 @@ window.addEventListener('load', function () {
             dayLayer.setData(fire);
             var top = renderAod(grids);
             var aodTitle = document.getElementById('aod-title'), aodMax = document.getElementById('aod-max');
+            aodLabel = grids.length ? (one ? label(aodShown || from) : 'mean of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's')) : '';
             if (aodTitle) aodTitle.textContent = one ? (grids.length ? 'AOD ' + label(aodShown || from) : 'AOD') : 'mean AOD of ' + grids.length + ' day' + (grids.length === 1 ? '' : 's');
             if (aodMax && top) aodMax.innerHTML = top.toFixed(1) + '+ (Dense Plume)';
             var failed = (fireDays.length - fparts.length) + (aodDays.length - grids.length);

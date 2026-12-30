@@ -23,6 +23,9 @@ test over the region). Probably-clear pixels are kept. This removes the saturate
 The colour layers are re-sampled to Web Mercator rows in the browser, because Leaflet stretches an image evenly in Mercator while the grids are even in
 latitude; without that the AOD and cloud colours sat up to about 60 km north of their true position in the middle of the region.
 
+**Click readout:** while the AOD layer is on, a click or tap on the map shows the AOD of the 0.025 degree cell under it (the mean on screen: the chosen day, or
+the mean of the range) with its position, or "No AOD here" where there is none. A hotspot's own popup takes precedence, and a click inside a trend place still opens its chart too.
+
 The date box also has **AOD outlines**: tick boxes for 0.5, 1, 2, 3, 4 and 5. Each draws a contour line around the areas where the AOD on screen (the
 chosen day, or the mean of a range) is at or above that level, like the dry-spell outlines of `model_forecast`. The AOD is smoothed a little first (about
 4 km) so the lines follow the colours and not the pixel noise, then contoured (marching squares). Features narrower than about 3 cells (8 km), such as a
