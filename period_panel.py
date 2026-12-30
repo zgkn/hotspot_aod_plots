@@ -393,8 +393,8 @@ window.addEventListener('load', function () {
             var segs = outlineSegments(lastMean, lv);
             if (!segs.length) return;
             var base = {renderer: outRenderer, interactive: false, noClip: true, lineCap: 'butt'};
-            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#ffffff', weight: OUT_WEIGHT[lv] + 1.6, opacity: 0.75}, base)));
-            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#1a1a19', weight: OUT_WEIGHT[lv], opacity: 0.95, dashArray: lv === 0.5 ? '5 4' : null}, base)));
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#2b0a3d', weight: OUT_WEIGHT[lv] + 1.8, opacity: 0.8}, base)));
+            outGroup.addLayer(L.polyline(segs, Object.assign({color: '#ff1fd0', weight: OUT_WEIGHT[lv], opacity: 1, dashArray: lv === 0.5 ? '5 4' : null}, base)));
         });
     }
     window.__aodOutlines = {field: function () { return {mean: lastMean, smooth: lastSmooth}; }, segments: function (lv) { return lastMean ? outlineSegments(lastMean, lv) : []; }, redraw: drawOutlines};   // for tests
