@@ -256,6 +256,21 @@ window.addEventListener('load', function () {
             });
         }
     }
+    // Leaflet stretches an image evenly in Web Mercator, but the grids are even in latitude: re-sample the rows so that every row
+    // lands at its true latitude (without this the colours sit up to 60 km too far north in the middle of the region).
+    function mercY(d) { return Math.log(Math.tan(Math.PI / 4 + d * Math.PI / 360)); }
+    function toMercator(c) {
+        var w = c.width, h = c.height, src = c.getContext('2d').getImageData(0, 0, w, h).data;
+        var o = document.createElement('canvas'); o.width = w; o.height = h;
+        var ox = o.getContext('2d'), out = ox.createImageData(w, h), dst = out.data, yS = mercY(S), yN = mercY(N), j;
+        for (j = 0; j < h; j++) {
+            var lat = (2 * Math.atan(Math.exp(yN - (j + 0.5) / h * (yN - yS))) - Math.PI / 2) * 180 / Math.PI;
+            var r = Math.max(0, Math.min(h - 1, Math.floor((N - lat) / (N - S) * h)));
+            dst.set(src.subarray(r * w * 4, (r + 1) * w * 4), j * w * 4);
+        }
+        ox.putImageData(out, 0, 0);
+        return o;
+    }
     function renderAod(grids) {
         var n = D.nx * D.ny, sum = new Float32Array(n), cnt = new Uint8Array(n), i;
         grids.forEach(function (g) { for (i = 0; i < n; i++) { var v = g[i]; if (v !== 255) { sum[i] += v; cnt[i]++; } } });
@@ -270,7 +285,7 @@ window.addEventListener('load', function () {
             px[4 * i] = lut[0]; px[4 * i + 1] = lut[1]; px[4 * i + 2] = lut[2]; px[4 * i + 3] = 205;
         }
         x.putImageData(img, 0, 0);
-        aodImg.setUrl(grids.length ? c.toDataURL('image/png') : BLANK);
+        aodImg.setUrl(grids.length ? toMercator(c).toDataURL('image/png') : BLANK);
         if (grids.length) legendBar(top);
         lastMean = null;
         if (grids.length) {
@@ -396,7 +411,7 @@ window.addEventListener('load', function () {
             px[4 * i] = 238; px[4 * i + 1] = 243; px[4 * i + 2] = 250; px[4 * i + 3] = Math.round(215 * f);
         }
         x.putImageData(img, 0, 0);
-        cloudImg.setUrl(grids.length ? c.toDataURL('image/png') : BLANK);
+        cloudImg.setUrl(grids.length ? toMercator(c).toDataURL('image/png') : BLANK);
     }
     function showCloud() {
         var lg = document.getElementById('lg-cloud'), info = document.querySelector('.pp-cl'), on = map.hasLayer(cloudGroup);
